@@ -1,0 +1,25 @@
+html{color-scheme:light dark;--accent:#087b70;--edge:color-mix(in srgb,currentColor 14%,transparent)}
+html[data-theme=light]{color-scheme:light}
+html[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 system-ui,sans-serif;color:var(--text,CanvasText);background:var(--bg,Canvas)}
+html[data-embedded="1"] body{background:transparent}
+main{max-width:1080px;margin:auto;padding:clamp(8px,2vw,22px);overflow-wrap:anywhere}
+header,footer,.line{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between}
+h1,h2{margin:0;font-size:22px;letter-spacing:.02em}h2{font-size:17px}
+p,small,#status{opacity:.8}small{display:block;font-weight:400}
+fieldset{border:none;margin:0;padding:0;min-width:0}
+section{margin:16px 0;padding:clamp(14px,2vw,24px);background:var(--panel,Canvas);border:1px solid var(--edge);border-radius:18px}
+.choices,.fields,.device,#queues{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:16px}
+input,select,button{font:inherit;color:inherit;background:var(--field,Canvas);border:1px solid var(--edge);border-radius:10px;padding:9px;min-width:0;max-width:100%}
+input:not([type=checkbox]),label select{width:100%;display:block;margin-top:4px}
+input[type=checkbox]{accent-color:var(--accent);vertical-align:middle;margin-right:6px}
+button{cursor:pointer;font-weight:600;padding-inline:16px}
+button:hover,button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+button:disabled{opacity:.55;cursor:wait}
+#flush,#error{color:var(--red,light-dark(#b02c36,#ff9292))}
+#save,#test{color:white;background:var(--accent)}
+aside,.queue,.device{background:color-mix(in srgb,var(--accent) 7%,transparent);padding:14px;border-radius:12px;margin-top:16px}
+.device{grid-template-columns:repeat(4,minmax(0,1fr));align-items:end}
+.queue{margin:0;font-variant-numeric:tabular-nums}.queue strong{font-size:21px;display:block}
+@media(max-width:660px){.choices,#queues{grid-template-columns:1fr}.fields,.device{grid-template-columns:repeat(2,minmax(0,1fr))}.choices button{display:flex;flex-wrap:wrap;justify-content:space-between}}

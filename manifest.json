@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "id": "smart-qos",
+  "name": "智能流控",
+  "version": "1.0.0",
+  "revision": 1,
+  "description": "面向中兴原厂路由的轻量智能流控：上行防卡顿（HTB+fq_codel）、游戏/交互优先与单设备限速，保留原厂 FFE 加速。",
+  "author": "ZTEPlus Official",
+  "arch": "arm64",
+  "kind": "service",
+  "entry": "bin/run.sh",
+  "stop": "scripts/stop.sh",
+  "restart": "on_failure",
+  "memory_mb": 32,
+  "cpu_affinity": "non_cpu0",
+  "privileged": true,
+  "web_ui": {
+    "port": 9120,
+    "path": "/",
+    "mount": "menu",
+    "title": "智能流控"
+  },
+  "actions": [
+    {
+      "id": "status",
+      "label": "查看流控状态",
+      "command": "scripts/status.sh",
+      "timeout_s": 10
+    },
+    {
+      "id": "flush",
+      "label": "紧急清除流控规则",
+      "command": "scripts/flush.sh",
+      "timeout_s": 10
+    }
+  ],
+  "mcp": {
+    "expose_status": true
+  }
+}
