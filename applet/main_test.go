@@ -1,4 +1,4 @@
-package main
+package applet
 
 import (
 	"context"
@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -174,6 +176,7 @@ func TestHTTP(t *testing.T) {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
+	host := a.hostAddr()
 	const j = "application/json"
 	call("GET", "state", "invalid", "", j, 403)
 	call("GET", "state", host, "", j, 200)
@@ -248,5 +251,85 @@ func TestMissingWANAndEmergency(t *testing.T) {
 	_ = a.update(nil, false)
 	if len(f.commands) != n {
 		t.Fatal("watcher re-enabled after emergency")
+	}
+}
+
+func TestDynamicBridgeAndPort(t *testing.T) {
+	t.Setenv("RPKG_LAN_BRIDGE", "br-lan")
+	t.Setenv("RPKG_ADMIN_PORT", "19120")
+	if got := defaults().LAN; got != "br-lan" {
+		t.Fatalf("defaults().LAN=%q want br-lan", got)
+	}
+	if wanOK("br-lan") || wanOK("br0") {
+		t.Fatal("LAN bridges must not be accepted as WAN")
+	}
+	if got := defaultListenAddr(); got != "127.0.0.1:19120" {
+		t.Fatalf("defaultListenAddr()=%q want 127.0.0.1:19120", got)
+	}
+	c := sample()
+	c.LAN = "br-lan"
+	p := BuildPlan(c, "eth0.2", Caps{true, true, 0})
+	var sb strings.Builder
+	for _, a := range p.Rules {
+		sb.WriteString(strings.Join(a, " ") + "\n")
+	}
+	if !strings.Contains(sb.String(), "-A FORWARD -i eth0.2 -o br-lan") {
+		t.Fatalf("expected br-lan in FORWARD rule: %s", sb.String())
+	}
+	t.Setenv("RPKG_LAN_BRIDGE", "br0;id")
+	t.Setenv("RPKG_ADMIN_PORT", "bad")
+	if got := defaults().LAN; got != "br0" {
+		t.Fatalf("invalid RPKG_LAN_BRIDGE should fall back to br0, got %q", got)
+	}
+	if got := defaultListenAddr(); got != "127.0.0.1:9120" {
+		t.Fatalf("invalid RPKG_ADMIN_PORT should fall back to 9120, got %q", got)
+	}
+}
+
+func TestSummaryReporter(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		gotAuth string
+		gotPath string
+		gotBody summaryPayload
+		calls   int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		calls++
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	t.Setenv("RPKG_HOST_API", "")
+	t.Setenv("RPKG_HOST_TOKEN", "")
+	if newSummaryReporterFromEnv() != nil {
+		t.Fatal("expected nil reporter when host API env unset")
+	}
+	t.Setenv("RPKG_HOST_API", srv.URL)
+	t.Setenv("RPKG_HOST_TOKEN", "tok-qos")
+	rep := newSummaryReporterFromEnv()
+	if rep == nil {
+		t.Fatal("expected active reporter")
+	}
+	a, _ := setup(t)
+	a.cfg = sample()
+	a.active = true
+	a.wan = "ppp0"
+	p := a.buildSummaryLocked()
+	rep.Report(p)
+	rep.Report(p) // duplicate should be skipped
+
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 || gotPath != "/v1/summary" || gotAuth != "Bearer tok-qos" {
+		t.Fatalf("unexpected summary request: calls=%d path=%q auth=%q", calls, gotPath, gotAuth)
+	}
+	if len(gotBody.Metrics) > 6 || gotBody.Metrics["mode"] != "both" || gotBody.Metrics["rules"] != "1" {
+		t.Fatalf("unexpected summary payload: %+v", gotBody)
 	}
 }

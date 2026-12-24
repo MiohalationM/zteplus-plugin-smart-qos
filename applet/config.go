@@ -1,4 +1,4 @@
-package main
+package applet
 
 import (
 	"encoding/json"
@@ -36,8 +36,15 @@ type DeviceRule struct {
 	Enabled  bool   `json:"enabled"`
 }
 
+func defaultLANBridge() string {
+	if v := strings.TrimSpace(os.Getenv("RPKG_LAN_BRIDGE")); v != "" && iface.MatchString(v) && v != "lo" {
+		return v
+	}
+	return "br0"
+}
+
 func defaults() Config {
-	return Config{false, "upload_only", "", "br0", 50, 500, 10, true, true, true, []DeviceRule{}}
+	return Config{false, "upload_only", "", defaultLANBridge(), 50, 500, 10, true, true, true, []DeviceRule{}}
 }
 
 var iface = regexp.MustCompile("^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}$")
@@ -49,7 +56,8 @@ func validMAC(s string) bool {
 	return e == nil && len(m) == 6 && m[0]&1 == 0 && m.String() != "00:00:00:00:00:00" && strings.EqualFold(s, m.String())
 }
 func wanOK(s string) bool {
-	return iface.MatchString(s) && s != "br0" && s != "lo" && !strings.HasPrefix(s, "tun") && !strings.HasPrefix(s, "wg") && !strings.HasPrefix(s, "ifb")
+	lanBr := defaultLANBridge()
+	return iface.MatchString(s) && s != "br0" && s != "br-lan" && s != lanBr && s != "lo" && !strings.HasPrefix(s, "tun") && !strings.HasPrefix(s, "wg") && !strings.HasPrefix(s, "ifb")
 }
 func (c Config) validate() error {
 	if (c.Mode != "upload_only" && c.Mode != "both") || !iface.MatchString(c.LAN) || c.LAN == "lo" || c.WAN == c.LAN || c.WAN != "" && !wanOK(c.WAN) || c.Up < 1 || c.Up > 2500 || c.Down < 1 || c.Down > 2500 || c.Reserve < 0 || c.Reserve > 30 || len(c.Devices) > 32 {

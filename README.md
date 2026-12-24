@@ -2,19 +2,22 @@
 
 > ZTEPlus 官方正式插件（MIT 协议 · 独立公开仓库 · 已上架社区插件市场）。
 
-ZTEPlus RPKG v1 服务插件，版本 `1.0.0`（`revision: 1`），面向 Linux ARM64 中兴原厂路由器。纯 Go 1.24 标准库零第三方依赖实现，静态编译，内嵌原生亮暗色离线面板。需要特权管理流量控制队列和 IPv4 `mangle` 规则，仅在自有设备上使用。
+ZTEPlus RPKG v1/v1.1 服务插件，版本 `1.1.0`（`revision: 2`），面向 Linux ARM64 路由器。纯 Go 1.24 标准库零第三方依赖实现（已导出 `applet.Main()` 支持 `zteplus-box` 多合一运行时），静态编译，内嵌原生亮暗色离线面板。需要特权管理流量控制队列和 IPv4 `mangle` 规则，仅在自有设备上使用。
 
 ## 安装
 
 - **一键安装（推荐）**：在 ZTEPlus Web 控制台打开 **「插件 → 探索市场」**，搜索 `smart-qos` 或「智能流控」，一键验签安装。
-- **手动导入**：从本仓库 [Releases](https://github.com/MiohalationM/zteplus-plugin-smart-qos/releases/latest) 下载 `smart-qos-arm64.rpkg` 与 `zteplus-official-plugins.pub` 本地导入。
+- **手动导入**：从本仓库 [Releases](https://github.com/MiohalationM/zteplus-plugin-smart-qos/releases/latest) 下载：
+  - `smart-qos-arm64.rpkg`（独立完整版，可选复用 `zteplus-box` 共享运行时）
+  - `smart-qos-1.1.0-arm64-shared.rpkg`（轻量薄壳版，依赖 ZTEPlus `>= 2.1.0` 与 `zteplus-box >= 2.1.0`，不含独立二进制）
+  - `zteplus-official-plugins.pub`（官方 Ed25519 公钥）
 - **官方 Ed25519 发布者公钥**：`rpkg-v1-public 1347a70547897558af0068c33de919750521cd34cce23a25b635b5e8a6d3a925`
 
 ## 使用
 
-安装前确认安装后 /Plugin 仍有至少 2.5 MiB 可用空间。启动服务后从 ZTEPlus 菜单进入「智能流控」。服务仅监听 127.0.0.1:9120，需通过宿主反代访问。首次启动默认关闭，不自动配置网络。
+安装前确认安装后 /Plugin 仍有至少 2.5 MiB 可用空间。启动服务后从 ZTEPlus 菜单进入「智能流控」。服务仅监听 `127.0.0.1:${RPKG_ADMIN_PORT:-9120}`，需通过宿主反代访问。首次启动默认关闭，不自动配置网络。
 
-1. 填写实测带宽，选择仅上行或双向。默认预留 10%，例如 50 Mbps 上行按 45 Mbps 整形。WAN 留空时选择默认路由中可用且 metric 最低的接口。多 WAN 请手动指定。LAN 默认 br0。
+1. 填写实测带宽，选择仅上行或双向。默认预留 10%，例如 50 Mbps 上行按 45 Mbps 整形。WAN 留空时选择默认路由中可用且 metric 最低的接口。多 WAN 请手动指定。LAN 默认取宿主注入的 `${RPKG_LAN_BRIDGE:-br0}`（兼容 `br-lan` 与多 VLAN 桥接）。
 2. 可从 ARP 在线列表选择设备，租约文件用于补全名称。MAC 匹配时采用当前 ARP 地址，找不到时沿用填写的私网 IPv4。建议固定地址租约。设备匹配优先于协议分类。限速为 0 表示不独立限速。
 3. 勾选启用并保存。只有保存才会原子更新数据目录的 config.json（0600）。若保存后应用失败，面板显示错误，守护程序退避重试。每 15 秒检查路由、设备地址和根队列，最长退避 5 分钟。宿主配置通知桥时，仅在首次失败和恢复时通知。
 4. 紧急清除会撤销规则、在运行目录记录暂停并关闭运行中的开关。**要跨重启保持关闭，请在开关关闭时点击保存并应用**。正常停机清理规则并保留原有设置。缓存和运行记录都在 tmpfs 中。
@@ -34,11 +37,16 @@ ZTEPlus RPKG v1 服务插件，版本 `1.0.0`（`revision: 1`），面向 Linux 
 ```sh
 export ZTEPLUS_ROOT=/path/to/zteplus
 bash verify.sh
-# 单次打包
-bash pack.sh
+# 打包独立版 + 共享薄壳版（支持 --variant standalone|shared|both 与 --out-dir）
+bash pack.sh --out-dir dist
 ```
 
-verify.sh 禁用网络依赖下载与签名，模拟系统命令和网络探测，验证缓存、Go race、双端验包和连续构建一致性。输出 dist/smart-qos-arm64.rpkg。单独打包默认未签名。发布者可在独立发布环境为 pack.sh 同时指定 RPKG_SIGN_KEY 与 RPKG_PUB_KEY。
+verify.sh 禁用网络依赖下载与签名，模拟系统命令和网络探测，验证缓存、三层共享运行时调度（`RPKG_DEP_BIN` → `RPKG_BUILTIN_BOX` → `RPKG_SHARED_BOX` → 独立包）、Go race、双端验包和连续构建一致性。`pack.sh` 同时输出 `dist/smart-qos-arm64.rpkg` 与 `dist/smart-qos-1.1.0-arm64-shared.rpkg`。单独打包默认未签名。发布者可在独立发布环境为 `pack.sh` 同时指定 `RPKG_SIGN_KEY` 与 `RPKG_PUB_KEY`。
+
+## ZTEPlus v2.1 集成
+
+- **共享运行时调度**：`bin/run.sh` 及控制脚本按 `RPKG_DEP_BIN` → `RPKG_BUILTIN_BOX --applet` → `RPKG_SHARED_BOX` → 独立 `smart-qos.xz` 顺序解析。
+- **宿主摘要上报**：配置 `RPKG_HOST_API` / `RPKG_HOST_TOKEN` 时自动异步上报脱敏运行状态（启停、模式、上下行速率与设备规则数）至 `POST /v1/summary`；旧版宿主自动静默跳过。
 
 ## 真机验收建议
 

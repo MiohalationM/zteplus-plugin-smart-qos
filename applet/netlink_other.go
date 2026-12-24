@@ -1,5 +1,5 @@
 //go:build !linux
 
-package main
+package applet
 
 func attach(Leaf) bool { return false }
