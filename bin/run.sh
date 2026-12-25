@@ -36,10 +36,24 @@ unpack() {
   /lxc/lxclower/bin/busybox xzcat "$src" >"$tmp" 2>/dev/null ||
   /bin/busybox xzcat "$src" >"$tmp"
 }
+stamp_file=$dir/smart-qos.stamp
+calc_stamp() {
+  for sum in sha256sum md5sum; do
+    if line=$("$sum" <"$1" 2>/dev/null) && [ -n "$line" ]; then
+      printf '%s\n' "${line%% *}"
+      return 0
+    fi
+  done
+  return 1
+}
 expected=$(cat "$src.cksum")
 check() { [ "$(cksum <"$1")" = "$expected" ]; }
-if ! command -v cksum >/dev/null; then
-  unpack
+pkg_stamp=
+if ! command -v cksum >/dev/null 2>&1; then
+  pkg_stamp=$(calc_stamp "$src" || true)
+  if [ ! -x "$dst" ] || [ ! -s "$dst" ] || [ -z "$pkg_stamp" ] || [ ! -f "$stamp_file" ] || [ "$(cat "$stamp_file" 2>/dev/null || true)" != "$pkg_stamp" ]; then
+    unpack
+  fi
 elif [ ! -x "$dst" ] || ! check "$dst"; then
   unpack
   check "$tmp" || { echo "校验失败" >&2; exit 1; }
@@ -48,5 +62,12 @@ if [ -f "$tmp" ]; then
   test -s "$tmp"
   chmod 700 "$tmp"
   mv -f "$tmp" "$dst"
+  if ! command -v cksum >/dev/null 2>&1; then
+    if [ -n "$pkg_stamp" ]; then
+      printf '%s\n' "$pkg_stamp" >"$stamp_file"
+    else
+      rm -f "$stamp_file"
+    fi
+  fi
 fi
 exec "$dst" --listen "$LISTEN" "$@"
