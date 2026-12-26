@@ -6,24 +6,26 @@
 <body><main>
 <header><div><h1>智能流控</h1><span id="status" role="status">正在读取状态…</span></div><button id="flush">紧急清除规则</button></header>
 <p id="error" role="alert"></p>
+<button id="reload" type="button" hidden>放弃修改并重新读取</button>
 <form id="editor"><fieldset disabled id="controls">
 <section><div class="line"><h2>流控方案</h2><label><input type="checkbox" name="enabled">启用流控</label></div>
 <div class="choices"><button type="button" data-scene="game">游戏 / 会议低延迟<small>仅上行 SQM</small></button><button type="button" data-scene="home">家庭均衡<small>双向整形 · 内网旁路</small></button><button type="button" data-scene="bulk">下载机降权<small>双向 · 大流降权</small></button></div>
 <div class="fields">
+<label>模式<select name="mode"><option value="upload_only">仅上行</option><option value="both">上下行</option><option value="tcp_only">仅限连接数</option></select></label>
+<label>WAN 接口<input name="wan_iface" list="interfaces" placeholder="自动探测"></label>
+<label>LAN 接口<input name="lan_iface" list="interfaces" required></label><datalist id="interfaces"></datalist>
 <label>上行 Mbps<input type="number" name="upload_mbps" min="1" max="2500" required></label>
 <label>下行 Mbps<input type="number" name="download_mbps" min="1" max="2500" required></label>
-<label>预留 %<input type="number" name="headroom_pct" min="0" max="30" required></label>
-<label>模式<select name="mode"><option value="upload_only">仅上行</option><option value="both">上下行</option></select></label>
-<label>WAN 接口<input name="wan_iface" list="interfaces" placeholder="自动探测"></label>
-<label>LAN 接口<input name="lan_iface" list="interfaces" required></label><datalist id="interfaces"></datalist></div>
+<label>预留 %<input type="number" name="headroom_pct" min="0" max="30" required></label></div>
 <p id="effective"></p>
 <div class="line"><label><input type="checkbox" name="ack_priority">ACK / SYN、DNS、ICMP 优先</label><label><input type="checkbox" name="dscp_priority">DSCP 与游戏语音优先</label><label><input type="checkbox" name="bulk_demote">大流降权（超过 10 MiB）</label></div>
 <aside>保留原厂 FFE 加速。硬件直通流量可能绕过队列，限速和统计仅覆盖经过软件队列的流量。<br><span id="caps"></span></aside></section>
-<section><h2>设备规则</h2><p>设备优先于协议。限速填 0 表示不单独限制，下行限速需开启双向模式。可将下载机设为低优先级。</p>
+<section id="clients"><h2>联网设备</h2><p>按 MAC 识别，换 IP 后自动跟随。名称留空时跟随设备备注或主机名。下载限速需要上下行模式。</p>
 <div class="line"><select id="online" aria-label="在线设备"></select><button type="button" id="add">添加设备</button><button type="button" id="refresh">刷新列表</button></div>
-<div id="devices"></div></section>
+<div id="devices"></div>
+<p>留空或填 0 表示不限。每 5 秒统计 IPv4 外连 TCP，达到软上限后暂缓新连接，已有连接不受影响。UDP 和 IPv6 不计入。</p></section>
 <footer><span id="message" role="status"></span><button id="save">保存并应用</button></footer>
 </fieldset></form>
-<section><div class="line"><h2>实时队列</h2><small>每 2 秒刷新</small></div><div id="queues"></div></section>
+<section id="queue-section"><div class="line"><h2>实时队列</h2><small>每 2 秒刷新</small></div><div id="queues"></div></section>
 <section><h2>延迟抖动体检</h2><p>仅在点击后向所选目标发起 6 次 TCP 握手。</p><div class="line"><select id="target" aria-label="目标"><option>223.5.5.5:53</option><option>119.29.29.29:53</option></select><button id="test">开始体检</button></div><p id="result" role="status"></p></section>
 </main></body></html>
