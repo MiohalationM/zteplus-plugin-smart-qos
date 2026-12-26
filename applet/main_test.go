@@ -286,6 +286,53 @@ func TestDynamicBridgeAndPort(t *testing.T) {
 	}
 }
 
+func TestDeviceNamesFromHost(t *testing.T) {
+	a, _ := setup(t)
+	a.peers = func(string) []Device {
+		return []Device{
+			{"192.168.9.2", "02:00:00:00:00:ab", "lease"},
+			{"192.168.9.3", "02:00:00:00:00:cd", ""},
+			{"192.168.9.4", "02:00:00:00:00:ef", "fallback"},
+		}
+	}
+	read := func() []Device {
+		t.Helper()
+		w := httptest.NewRecorder()
+		a.handler().ServeHTTP(w, httptest.NewRequest("GET", "http://"+a.hostAddr()+"/api/devices", nil))
+		var out []Device
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatalf("devices failed: %d", w.Code)
+		}
+		return out
+	}
+	before := read()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/v1/devices" || r.Header.Get("Authorization") != "Bearer test-only" {
+			t.Error("unexpected device bridge request")
+			http.Error(w, "bad request", 400)
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"devices":[
+			{"mac":"02:00:00:00:00:AB","ip":"192.168.9.99","alias":"  客厅电视  ","hostname":"tv"},
+			{"mac":"02:00:00:00:00:cd","hostname":"study-pc"},
+			{"mac":"02:00:00:00:00:ef","hostname":"*","vendor":"Generic"},
+			{"mac":"02:00:00:00:00:10","ip":"192.168.9.4","alias":"another client"}]}`))
+	}))
+	defer srv.Close()
+	t.Setenv("RPKG_HOST_API", srv.URL)
+	t.Setenv("RPKG_HOST_TOKEN", "test-only")
+	a.host = newHostBridge()
+	want := a.peers("")
+	want[0].Name, want[1].Name = "客厅电视", "study-pc"
+	if got := read(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("names or ARP bindings changed: %v", got)
+	}
+	srv.Close()
+	if got := read(); !reflect.DeepEqual(got, before) {
+		t.Fatalf("bridge unavailable: %v", got)
+	}
+}
+
 func TestSummaryReporter(t *testing.T) {
 	var (
 		mu      sync.Mutex
@@ -307,12 +354,12 @@ func TestSummaryReporter(t *testing.T) {
 
 	t.Setenv("RPKG_HOST_API", "")
 	t.Setenv("RPKG_HOST_TOKEN", "")
-	if newSummaryReporterFromEnv() != nil {
+	if newHostBridge() != nil {
 		t.Fatal("expected nil reporter when host API env unset")
 	}
 	t.Setenv("RPKG_HOST_API", srv.URL)
 	t.Setenv("RPKG_HOST_TOKEN", "tok-qos")
-	rep := newSummaryReporterFromEnv()
+	rep := newHostBridge()
 	if rep == nil {
 		t.Fatal("expected active reporter")
 	}

@@ -20,7 +20,7 @@
 <p id="effective"></p>
 <div class="line"><label><input type="checkbox" name="ack_priority">ACK / SYN、DNS、ICMP 优先</label><label><input type="checkbox" name="dscp_priority">DSCP 与游戏语音优先</label><label><input type="checkbox" name="bulk_demote">大流降权（超过 10 MiB）</label></div>
 <aside>保留原厂 FFE 加速。硬件直通流量可能绕过队列，限速和统计仅覆盖经过软件队列的流量。<br><span id="caps"></span></aside></section>
-<section id="clients"><h2>联网设备</h2><p>选择设备后按 MAC 识别。换 IP 后自动跟随，找不到对应地址时等待上线。下载限速需要上下行模式。</p>
+<section id="clients"><h2>联网设备</h2><p>按 MAC 识别，换 IP 后自动跟随。名称留空时跟随设备备注或主机名。下载限速需要上下行模式。</p>
 <div class="line"><select id="online" aria-label="在线设备"></select><button type="button" id="add">添加设备</button><button type="button" id="refresh">刷新列表</button></div>
 <div id="devices"></div>
 <p>留空或填 0 表示不限。每 5 秒统计 IPv4 外连 TCP，达到软上限后暂缓新连接，已有连接不受影响。UDP 和 IPv6 不计入。</p></section>

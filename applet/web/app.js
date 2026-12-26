@@ -19,6 +19,13 @@ async function api(path, body) {
   return res.json()
 }
 let config, revision, peers = [], polling = false, dirty = false
+const peerName = mac => mac && peers.find(p => p.MAC.toLowerCase() === mac.toLowerCase())?.Name
+function showNames() {
+  for (const row of $('devices').children) {
+    const name = row.querySelector('[data-key=name]')
+    if (name) name.placeholder = peerName(row.querySelector('[data-key=mac]').value.trim()) || '自定义名称'
+  }
+}
 function effective() {
   const mode = field('mode').value
   const tcpOnly = mode === 'tcp_only'
@@ -104,6 +111,7 @@ function fill(s) {
     for (const d of c.devices || []) device(d)
   }
   $('controls').disabled = false
+  showNames()
   effective()
 }
 function value(el) {
@@ -133,9 +141,14 @@ function collect() {
 }
 async function online() {
   try {
+    const selected = peers[$('online').value]?.MAC
     peers = await api('devices')
     $('online').replaceChildren(new Option('手动填写',''))
-    peers.forEach((d,i) => $('online').add(new Option(d.IP + ' ' + (d.Name || d.MAC), i)))
+    peers.forEach((d,i) => {
+      const label = [d.Name,d.IP,d.MAC].filter(Boolean).join(' · ')
+      $('online').add(new Option(label, i, false, d.MAC === selected))
+    })
+    showNames()
   } catch(e) { $('message').textContent = e.message }
 }
 $('refresh').onclick = online
@@ -147,12 +160,18 @@ $('add').onclick = () => {
     $('message').textContent = '此 MAC 已有规则，请直接编辑。'
     return
   }
-  device({id:Date.now().toString(36),name:d.Name,mac:d.MAC,priority:'normal',enabled:true})
+  device({id:Date.now().toString(36),mac:d.MAC,priority:'normal',enabled:true})
+  showNames()
   dirty = true
   effective()
   $('devices').lastElementChild?.querySelector('input')?.focus()
 }
-$('editor').oninput = () => { dirty = true; $('message').textContent = ''; effective() }
+$('editor').oninput = e => {
+  dirty = true
+  $('message').textContent = ''
+  if (e.target.dataset.key === 'mac') showNames()
+  effective()
+}
 for (const b of document.querySelectorAll('[data-scene]')) b.onclick = () => {
   const scene = b.dataset.scene
   dirty = true
@@ -231,7 +250,8 @@ async function poll() {
     for (const q of s.queues) {
       const id = q.ID.split(':')[1]
       const devRule = s.config.devices[id - 100]
-      const tag = {1:'总计',2:'总计',5:'内网旁路',10:'高优先',20:'普通',30:'后台'}[id] || devRule?.name || devRule?.ip || '设备'
+      const tag = {1:'总计',2:'总计',5:'内网旁路',10:'高优先',20:'普通',30:'后台'}[id] ||
+        devRule?.name || peerName(devRule?.mac) || devRule?.ip || devRule?.mac || '设备'
       const card = node('div',(q.Dev === s.wan ? '↑ ' : '↓ ') + tag + ' · ' + q.ID)
       card.className = 'queue'
       card.append(node('strong',(q.Bps/1e6).toFixed(2) + ' Mbps'),node('small',(q.Bytes/1048576).toFixed(2) + ' MiB · 丢包 ' + q.Drops + ' · 超限 ' + q.Over))

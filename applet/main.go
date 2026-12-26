@@ -44,7 +44,7 @@ type app struct {
 	cfg                       Config
 	config, dir, wan, problem string
 	listenHost                string
-	summary                   *summaryReporter
+	host                      *hostBridge
 	active, failed            bool
 	retry                     time.Time
 	delay                     time.Duration
@@ -190,14 +190,14 @@ func (a *app) change(next *Config, emergency bool, revision string) error {
 		if msg != "" {
 			go notify(msg)
 		}
-		if sum != nil && a.summary != nil {
-			go a.summary.Report(*sum)
+		if sum != nil && a.host != nil {
+			go a.host.Report(*sum)
 		}
 	}()
 	stored := false
 	err := a.locked(func() error {
 		defer func() {
-			if a.summary != nil {
+			if a.host != nil {
 				p := a.buildSummaryLocked()
 				sum = &p
 			}
@@ -364,7 +364,9 @@ func (a *app) handler() http.Handler {
 			a.Lock()
 			lan := a.cfg.LAN
 			a.Unlock()
-			out = a.peers(lan)
+			peers := a.peers(lan)
+			a.host.nameDevices(r.Context(), peers)
+			out = peers
 		case "POST /api/config":
 			var c Config
 			if err = decode(&c); err == nil {
@@ -438,7 +440,7 @@ func Main() {
 		dir:        dir,
 		config:     data + "/config.json",
 		listenHost: listenAddr,
-		summary:    newSummaryReporterFromEnv(),
+		host:       newHostBridge(),
 		e:          Engine{Run: runner, Attach: attach, Path: dir + "/applied.json"},
 		read:       read,
 		peers:      devices,

@@ -2,7 +2,12 @@
 
 > ZTEPlus 官方正式插件（MIT 协议 · 独立公开仓库 · 已上架社区插件市场）。
 
-ZTEPlus RPKG v1/v1.1 服务插件，版本 `1.2.0`（`revision: 4`），面向 Linux ARM64 路由器。纯 Go 1.24 标准库零第三方依赖实现（已导出 `applet.Main()` 支持 `zteplus-box` 多合一运行时），静态编译，内嵌原生亮暗色离线面板。需要特权管理流量控制队列和 IPv4 `mangle` 规则，仅在自有设备上使用。
+ZTEPlus RPKG v1/v1.1 服务插件，版本 `1.2.1`（`revision: 5`），面向 Linux ARM64 路由器。纯 Go 1.24 标准库零第三方依赖实现（已导出 `applet.Main()` 支持 `zteplus-box` 多合一运行时），静态编译，内嵌原生亮暗色离线面板。需要特权管理流量控制队列和 IPv4 `mangle` 规则，仅在自有设备上使用。
+
+## 1.2.1 更新
+
+- 设备选择框、规则和实时队列显示设备名称。打开或刷新列表时，插件通过 `devices:read` 按 MAC 匹配主面板的备注与主机名，不改变限速依据。
+- 规则中手动填写的名称优先。留空时依次使用设备备注、主机名、DHCP 租约名或厂商。宿主接口不可用时仍可按本地租约和地址选择设备。
 
 ## 1.2.0 更新
 
@@ -15,7 +20,7 @@ ZTEPlus RPKG v1/v1.1 服务插件，版本 `1.2.0`（`revision: 4`），面向 L
 - **一键安装（推荐）**：在 ZTEPlus Web 控制台打开 **「插件 → 探索市场」**，搜索 `smart-qos` 或「智能流控」，一键验签安装。
 - **手动导入**：从本仓库 [Releases](https://github.com/MiohalationM/zteplus-plugin-smart-qos/releases/latest) 下载：
   - `smart-qos-arm64.rpkg`（独立完整版，可选复用 `zteplus-box` 共享运行时）
-  - `smart-qos-1.2.0-arm64-shared.rpkg`（轻量薄壳版，依赖 ZTEPlus `>= 2.1.0` 与 包含设备上限接口的 `zteplus-box >= 2.3.2`，不含独立二进制）
+  - `smart-qos-1.2.1-arm64-shared.rpkg`（轻量薄壳版，依赖 ZTEPlus `>= 2.1.0` 与包含新版智能流控的 `zteplus-box >= 2.3.2`，不含独立二进制）
   - `zteplus-official-plugins.pub`（官方 Ed25519 公钥）
 - **官方 Ed25519 发布者公钥**：`rpkg-v1-public 1347a70547897558af0068c33de919750521cd34cce23a25b635b5e8a6d3a925`
 
@@ -62,7 +67,7 @@ bash verify.sh
 bash pack.sh --out-dir dist
 ```
 
-verify.sh 禁用网络依赖下载与签名，模拟系统命令和网络探测，验证缓存、三层共享运行时调度（`RPKG_DEP_BIN` → `RPKG_BUILTIN_BOX` → `RPKG_SHARED_BOX` → 独立包）、Go race、双端验包和连续构建一致性。`pack.sh` 同时输出 `dist/smart-qos-arm64.rpkg` 与 `dist/smart-qos-1.2.0-arm64-shared.rpkg`。单独打包默认未签名。发布者可在独立发布环境为 `pack.sh` 同时指定 `RPKG_SIGN_KEY` 与 `RPKG_PUB_KEY`。
+verify.sh 禁用网络依赖下载与签名，模拟系统命令和网络探测，验证缓存、三层共享运行时调度（`RPKG_DEP_BIN` → `RPKG_BUILTIN_BOX` → `RPKG_SHARED_BOX` → 独立包）、Go race、双端验包和连续构建一致性。`pack.sh` 同时输出 `dist/smart-qos-arm64.rpkg` 与 `dist/smart-qos-1.2.1-arm64-shared.rpkg`。单独打包默认未签名。发布者可在独立发布环境为 `pack.sh` 同时指定 `RPKG_SIGN_KEY` 与 `RPKG_PUB_KEY`。
 
 ## ZTEPlus v2.1 集成
 

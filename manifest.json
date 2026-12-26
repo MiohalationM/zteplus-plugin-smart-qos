@@ -2,8 +2,8 @@
   "format": 1,
   "id": "smart-qos",
   "name": "智能流控",
-  "version": "1.2.0",
-  "revision": 4,
+  "version": "1.2.1",
+  "revision": 5,
   "description": "按 MAC 设置单设备上下行限速和 TCP 并发软上限，支持仅限制连接数、游戏优先与 HTB + fq_codel，保留原厂 FFE 加速。",
   "author": "ZTEPlus Official",
   "arch": "arm64",
@@ -16,6 +16,7 @@
   "privileged": true,
   "host_api": [
     "notify",
+    "devices:read",
     "summary:write"
   ],
   "requires_pkg": {

@@ -56,7 +56,7 @@ func devices(lan string) []Device {
 		} else {
 			for _, l := range strings.Split(s, "\n") {
 				f := strings.Fields(l)
-				if len(f) >= 4 && validMAC(f[1]) && private(f[2]) {
+				if len(f) >= 4 && f[3] != "*" && validMAC(f[1]) && private(f[2]) {
 					names[strings.ToLower(f[1])] = f[3]
 				}
 			}
