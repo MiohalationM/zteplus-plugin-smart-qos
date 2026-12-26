@@ -20,7 +20,7 @@ func sample() Config {
 	c := defaults()
 	c.Enabled = true
 	c.Mode = "both"
-	c.Devices = []DeviceRule{{"unit", "test", "192.168.9.2", "02:00:00:00:00:01", "low", 3, 7, true}}
+	c.Devices = []DeviceRule{{ID: "unit", Name: "test", IP: "192.168.9.2", MAC: "02:00:00:00:00:01", Priority: "low", Up: 3, Down: 7, Enabled: true}}
 	return c
 }
 func TestConfig(t *testing.T) {

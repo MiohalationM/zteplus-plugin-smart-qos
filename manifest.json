@@ -2,9 +2,9 @@
   "format": 1,
   "id": "smart-qos",
   "name": "智能流控",
-  "version": "1.1.1",
-  "revision": 3,
-  "description": "面向中兴原厂路由的轻量智能流控：上行防卡顿（HTB+fq_codel）、游戏/交互优先与单设备限速，保留原厂 FFE 加速。",
+  "version": "1.2.0",
+  "revision": 4,
+  "description": "按 MAC 设置单设备上下行限速和 TCP 并发软上限，支持仅限制连接数、游戏优先与 HTB + fq_codel，保留原厂 FFE 加速。",
   "author": "ZTEPlus Official",
   "arch": "arm64",
   "kind": "service",
@@ -20,7 +20,7 @@
   ],
   "requires_pkg": {
     "id": "zteplus-box",
-    "min_version": "2.1.0",
+    "min_version": "2.3.2",
     "repo": "MiohalationM/zteplus-plugin-box",
     "optional": true
   },
