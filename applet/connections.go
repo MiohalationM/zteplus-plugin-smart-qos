@@ -44,7 +44,11 @@ func (a *app) syncTCP(c Config, wan string) error {
 	}
 	a.tcpCounts = counts
 	if err := a.e.syncGate(c, wan, counts); err != nil {
-		a.tcpError = "TCP 规则同步失败，正在重试"
+		if isMissingMatchErr(err) {
+			a.tcpError = "内核缺少匹配模块（如 mac/state），无法启用按 MAC 的 TCP 并发限制"
+		} else {
+			a.tcpError = "TCP 规则同步失败，正在重试"
+		}
 	}
 	if a.tcpError != "" {
 		return errors.New(a.tcpError)
@@ -99,13 +103,21 @@ func (e *Engine) syncGate(c Config, wan string, counts map[string]int) error {
 	if _, err = e.ipt("-N", tcpChain); err != nil {
 		return err
 	}
+	cleanupHalf := func() {
+		_, _ = e.ipt("-F", tcpChain)
+		_, _ = e.ipt("-X", tcpChain)
+	}
 	for _, r := range rules {
 		if _, err = e.ipt(r...); err != nil {
+			cleanupHalf()
 			return err
 		}
 	}
-	_, err = e.ipt(append([]string{"-I"}, jump...)...)
-	return err
+	if _, err = e.ipt(append([]string{"-I"}, jump...)...); err != nil {
+		cleanupHalf()
+		return err
+	}
+	return nil
 }
 
 // Stream the full conntrack table. read() is intentionally capped at 256 KiB

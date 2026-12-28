@@ -15,8 +15,12 @@ type Plan struct {
 	Leaves    []Leaf
 }
 type Caps struct {
-	All, Bulk bool
-	FQ        int
+	All, Bulk   bool
+	FQ          int
+	NoLength    bool `json:"NoLength,omitempty"`
+	NoDSCP      bool `json:"NoDSCP,omitempty"`
+	NoMAC       bool `json:"NoMAC,omitempty"`
+	NoMultiport bool `json:"NoMultiport,omitempty"`
 }
 
 const prefix = "ZTEPLUS_QOS_"
@@ -85,7 +89,10 @@ func BuildPlan(c Config, wan string, cap Caps) Plan {
 			}
 			expr := ip + " " + d.IP
 			if !down && d.MAC != "" {
-				expr += " -i " + c.LAN + " -m mac --mac-source " + d.MAC
+				expr += " -i " + c.LAN
+				if !cap.NoMAC {
+					expr += " -m mac --mac-source " + d.MAC
+				}
 			}
 			match(expr, m)
 		}
@@ -93,15 +100,35 @@ func BuildPlan(c Config, wan string, cap Caps) Plan {
 		leaf(20, 32, total/2, total, 1)
 		leaf(30, 48, total*15/100, total*85/100, 2)
 		if c.ACK {
-			for _, s := range []string{"-p icmp", "-p udp -m multiport --ports 53", "-p tcp -m multiport --ports 53", "-p tcp --tcp-flags SYN SYN -m length --length 0:128", "-p tcp --tcp-flags ACK,SYN,FIN,RST ACK -m length --length 0:100"} {
-				match(s, 16)
+			match("-p icmp", 16)
+			if !cap.NoMultiport {
+				match("-p udp -m multiport --ports 53", 16)
+				match("-p tcp -m multiport --ports 53", 16)
+			} else {
+				for _, s := range []string{"-p udp --dport 53", "-p udp --sport 53", "-p tcp --dport 53", "-p tcp --sport 53"} {
+					match(s, 16)
+				}
+			}
+			if !cap.NoLength {
+				match("-p tcp --tcp-flags SYN SYN -m length --length 0:128", 16)
+				match("-p tcp --tcp-flags ACK,SYN,FIN,RST ACK -m length --length 0:100", 16)
+			} else {
+				match("-p tcp --tcp-flags FIN,SYN,RST,ACK SYN", 16)
 			}
 		}
 		if c.DSCP {
-			for _, d := range []string{"46", "32", "40", "48"} {
-				match("-m dscp --dscp "+d, 16)
+			if !cap.NoDSCP {
+				for _, d := range []string{"46", "32", "40", "48"} {
+					match("-m dscp --dscp "+d, 16)
+				}
 			}
-			match("-p udp -m multiport --ports 3478:3481,5060,27000:27100 -m length --length 0:512", 16)
+			if !cap.NoMultiport {
+				if !cap.NoLength {
+					match("-p udp -m multiport --ports 3478:3481,5060,27000:27100 -m length --length 0:512", 16)
+				} else {
+					match("-p udp -m multiport --ports 3478:3481,5060,27000:27100", 16)
+				}
+			}
 		}
 		if c.Bulk && cap.Bulk {
 			match("-m connbytes --connbytes 10485761: --connbytes-dir both --connbytes-mode bytes", 48)

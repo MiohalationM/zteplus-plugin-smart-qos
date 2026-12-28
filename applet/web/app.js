@@ -245,7 +245,13 @@ async function poll() {
     $('interfaces').replaceChildren(...(s.interfaces || []).map(v => new Option(v,v)))
     $('status').textContent = (s.paused ? '已暂停，永久关闭请保存' : s.active ? '运行中' : '未运行') + ' · WAN ' + (s.wan || '未识别') + ' / LAN ' + s.lan
     $('queue-section').hidden = s.config.mode === 'tcp_only'
-    $('caps').textContent = 'FFE ' + s.ffe + (s.active && s.config.mode !== 'tcp_only' ? ' · fq_codel ' + s.caps.FQ + ' 个叶子 · fw ' + (s.caps.All ? 'all' : 'ip') + (s.config.bulk_demote && !s.caps.Bulk ? ' · connbytes 不可用，已跳过' : '') : '')
+    const degraded = []
+    if (s.config.bulk_demote && !s.caps.Bulk) degraded.push('connbytes 不可用，已跳过')
+    if (s.caps.NoLength) degraded.push('length 不可用，已降级')
+    if (s.caps.NoDSCP) degraded.push('dscp 不可用，已跳过')
+    if (s.caps.NoMAC) degraded.push('mac 不可用，已按 IP 限速')
+    if (s.caps.NoMultiport) degraded.push('multiport 不可用，已降级')
+    $('caps').textContent = 'FFE ' + s.ffe + (s.active && s.config.mode !== 'tcp_only' ? ' · fq_codel ' + s.caps.FQ + ' 个叶子 · fw ' + (s.caps.All ? 'all' : 'ip') + (degraded.length ? ' · ' + degraded.join(' · ') : '') : '')
     $('queues').replaceChildren()
     for (const q of s.queues) {
       const id = q.ID.split(':')[1]

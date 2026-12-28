@@ -20,7 +20,7 @@ ZTEPlus RPKG v1/v1.1 服务插件，版本 `1.2.1`（`revision: 5`），面向 L
 - **一键安装（推荐）**：在 ZTEPlus Web 控制台打开 **「插件 → 探索市场」**，搜索 `smart-qos` 或「智能流控」，一键验签安装。
 - **手动导入**：从本仓库 [Releases](https://github.com/MiohalationM/zteplus-plugin-smart-qos/releases/latest) 下载：
   - `smart-qos-arm64.rpkg`（独立完整版，可选复用 `zteplus-box` 共享运行时）
-  - `smart-qos-1.2.1-arm64-shared.rpkg`（轻量薄壳版，依赖 ZTEPlus `>= 2.1.0` 与包含新版智能流控的 `zteplus-box >= 2.3.2`，不含独立二进制）
+  - `smart-qos-1.2.1-arm64-shared.rpkg`（轻量薄壳版，依赖 ZTEPlus `>= 2.1.0` 与包含新版智能流控的 `zteplus-box >= 2.5.1`，不含独立二进制）
   - `zteplus-official-plugins.pub`（官方 Ed25519 公钥）
 - **官方 Ed25519 发布者公钥**：`rpkg-v1-public 1347a70547897558af0068c33de919750521cd34cce23a25b635b5e8a6d3a925`
 
@@ -53,7 +53,7 @@ ZTEPlus RPKG v1/v1.1 服务插件，版本 `1.2.1`（`revision: 5`），面向 L
 
 - 保留 FFE/NPU，只读 ffeinfo，无法判断时显示未知。硬件直通可能绕过软件队列和计数。设备限速、游戏优先和流量统计均受此限制。双向模式增加 CPU 负荷。内网未标记流量走 1:5 旁路，配置上限 2500 Mbps。
 - HTB 总带宽下高、普通、后台类分别配置 35%、50%、15% 的 rate，后台 ceil 为 85%。独立限速类另分配至多 1% 的 rate，共享父类上限。存在独立类时，拥塞下各类实际保障会受竞争影响。叶子通过 NETLINK_ROUTE 尝试挂载内核 fq_codel，失败沿用默认叶子。
-- 在 IPv4 `mangle FORWARD` 使用 `ZTEPLUS_QOS_UP` 和 `ZTEPLUS_QOS_DN` 操作 `0xff000000`。独立的 `ZTEPLUS_QOS_TCP` 只匹配从 LAN 到指定 WAN 的新 TCP SYN，同时校验 MAC 和源 IP。未启用本机 POSTROUTING 分类。IPv6 不做设备及协议标记，经过 WAN 树时仍受总上限约束。connbytes 规则无法安装时跳过大流降权，能安装时仍依赖内核连接计数。游戏端口仅为启发式匹配。
+- 在 IPv4 `mangle FORWARD` 使用 `ZTEPLUS_QOS_UP` 和 `ZTEPLUS_QOS_DN` 操作 `0xff000000`。独立的 `ZTEPLUS_QOS_TCP` 只匹配从 LAN 到指定 WAN 的新 TCP SYN，同时校验 MAC 和源 IP。未启用本机 POSTROUTING 分类。IPv6 不做设备及协议标记，经过 WAN 树时仍受总上限约束。原厂内核缺少 `length`/`dscp`/`connbytes`/`mac`/`multiport` 等可选匹配模块时会自动降级或跳过对应增强规则，避免流控整体无法启动。游戏端口仅为启发式匹配。
 - 不与其他占用上述链、最高标记字节或相同根队列的流控服务并用。清理仅删除运行记录中仍为 htb 1: 的根队列。清理超时或权限失败需检查状态后重试。插件使用专属链名，清理由停止钩子负责。
 
 ## 离线构建

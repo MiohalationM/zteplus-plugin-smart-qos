@@ -41,13 +41,72 @@ func runner(name string, a ...string) (string, error) {
 	defer cancel()
 	b, e := exec.CommandContext(ctx, name, a...).CombinedOutput()
 	if e != nil {
-		op := ""
-		if len(a) > 0 {
-			op = a[0]
+		args := strings.Join(a, " ")
+		if len(args) > 96 {
+			args = args[:96] + "..."
 		}
-		return string(b), fmt.Errorf("%s %s: %w %.180s", name, op, e, b)
+		return string(b), fmt.Errorf("%s %s: %w %.180s", name, args, e, strings.TrimSpace(string(b)))
 	}
 	return string(b), nil
+}
+
+func hasMatch(args []string, mod string) bool {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "-m" && args[i+1] == mod {
+			return true
+		}
+	}
+	return false
+}
+
+func isMissingMatchErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "no chain/target/match") ||
+		strings.Contains(s, "couldn't load match") ||
+		strings.Contains(s, "unknown option") ||
+		strings.Contains(s, "unsupported")
+}
+
+func (e *Engine) degradeOptionalMatch(args []string, err error) bool {
+	if !isMissingMatchErr(err) {
+		return false
+	}
+	// Check more specific optional kernel matches before multiport so a rule
+	// combining "-m multiport ... -m length ..." degrades length first.
+	switch {
+	case e.Caps.Bulk && hasMatch(args, "connbytes"):
+		e.Caps.Bulk = false
+		return true
+	case !e.Caps.NoDSCP && hasMatch(args, "dscp"):
+		e.Caps.NoDSCP = true
+		return true
+	case !e.Caps.NoLength && hasMatch(args, "length"):
+		e.Caps.NoLength = true
+		return true
+	case !e.Caps.NoMAC && hasMatch(args, "mac"):
+		e.Caps.NoMAC = true
+		return true
+	case !e.Caps.NoMultiport && hasMatch(args, "multiport"):
+		e.Caps.NoMultiport = true
+		return true
+	default:
+		return false
+	}
+}
+
+func (e *Engine) flushShapingChains() error {
+	out, err := e.ipt("-S")
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, suffix := range []string{"UP", "DN", "LOCAL"} {
+		errs = append(errs, e.removeChain(out, prefix+suffix))
+	}
+	return errors.Join(errs...)
 }
 func (e *Engine) ipt(a ...string) (string, error) {
 	return e.Run("iptables", append([]string{"-t", "mangle"}, a...)...)
@@ -186,19 +245,27 @@ func (e *Engine) Apply(c Config, wan string) (err error) {
 			e.Caps.FQ++
 		}
 	}
-	for _, a := range p.Rules {
-		bulk := len(a) > 3 && a[3] == "connbytes"
-		if bulk && !e.Caps.Bulk {
-			continue
-		}
-		if _, err = e.ipt(a...); err != nil {
-			if bulk && a[len(a)-1] == mark(48) {
-				e.Caps.Bulk = false
-				err = nil
-				continue
+	for attempt := 0; attempt < 6; attempt++ {
+		if attempt > 0 {
+			if ferr := e.flushShapingChains(); ferr != nil {
+				return ferr
 			}
-			return err
+			p = BuildPlan(c, wan, e.Caps)
+		}
+		degraded := false
+		for _, a := range p.Rules {
+			if _, err = e.ipt(a...); err != nil {
+				if e.degradeOptionalMatch(a, err) {
+					err = nil
+					degraded = true
+					break
+				}
+				return err
+			}
+		}
+		if !degraded {
+			return nil
 		}
 	}
-	return nil
+	return errors.New("iptables 规则降级重试次数超限")
 }

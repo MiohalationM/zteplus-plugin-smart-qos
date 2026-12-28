@@ -47,8 +47,8 @@ func TestConfig(t *testing.T) {
 }
 func TestPlan(t *testing.T) {
 	c := sample()
-	p := BuildPlan(c, "ppp0", Caps{true, true, 0})
-	if len(p.Leaves) != 9 || !reflect.DeepEqual(p, BuildPlan(c, "ppp0", Caps{true, true, 0})) {
+	p := BuildPlan(c, "ppp0", Caps{All: true, Bulk: true})
+	if len(p.Leaves) != 9 || !reflect.DeepEqual(p, BuildPlan(c, "ppp0", Caps{All: true, Bulk: true})) {
 		t.Fatal()
 	}
 	var b strings.Builder
@@ -268,7 +268,7 @@ func TestDynamicBridgeAndPort(t *testing.T) {
 	}
 	c := sample()
 	c.LAN = "br-lan"
-	p := BuildPlan(c, "eth0.2", Caps{true, true, 0})
+	p := BuildPlan(c, "eth0.2", Caps{All: true, Bulk: true})
 	var sb strings.Builder
 	for _, a := range p.Rules {
 		sb.WriteString(strings.Join(a, " ") + "\n")
@@ -378,5 +378,156 @@ func TestSummaryReporter(t *testing.T) {
 	}
 	if len(gotBody.Metrics) > 6 || gotBody.Metrics["mode"] != "both" || gotBody.Metrics["rules"] != "1" {
 		t.Fatalf("unexpected summary payload: %+v", gotBody)
+	}
+}
+
+func TestApplyDegradesMissingKernelMatches(t *testing.T) {
+	// Simulate a stock ZTE kernel (WAN nbif0 / LAN br0) lacking xt_length,
+	// xt_dscp, xt_connbytes, and xt_mac while keeping HTB + MARK + multiport.
+	for _, tc := range []struct {
+		name        string
+		missing     []string
+		wantNoLen   bool
+		wantNoDSCP  bool
+		wantNoMAC   bool
+		wantNoMulti bool
+		wantBulk    bool
+	}{
+		{
+			name:      "missing length and dscp",
+			missing:   []string{"-m length", "-m dscp"},
+			wantNoLen: true, wantNoDSCP: true, wantBulk: true,
+		},
+		{
+			name:        "missing all optional matches",
+			missing:     []string{"-m length", "-m dscp", "-m connbytes", "-m mac", "-m multiport"},
+			wantNoLen:   true,
+			wantNoDSCP:  true,
+			wantNoMAC:   true,
+			wantNoMulti: true,
+			wantBulk:    false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := setup(t)
+			roots := map[string]string{}
+			var tableLines []string
+			var applied []string
+			a.e.Run = func(name string, args ...string) (string, error) {
+				s := name + " " + strings.Join(args, " ")
+				if name == "iptables" {
+					for _, bad := range tc.missing {
+						if strings.Contains(s, bad) {
+							return "iptables: No chain/target/match by that name.", errors.New("/bin/iptables " + strings.Join(args, " ") + ": exit status 1 iptables: No chain/target/match by that name.")
+						}
+					}
+					switch args[2] {
+					case "-S":
+						return strings.Join(tableLines, "\n"), nil
+					case "-N", "-A":
+						line := strings.Join(args[2:], " ")
+						tableLines = append(tableLines, line)
+						applied = append(applied, line)
+					case "-D":
+						target := "-A " + strings.Join(args[3:], " ")
+						var kept []string
+						for _, l := range tableLines {
+							if l != target {
+								kept = append(kept, l)
+							}
+						}
+						tableLines = kept
+					case "-F":
+						ch := args[3]
+						var kept []string
+						for _, l := range tableLines {
+							if !strings.HasPrefix(l, "-A "+ch+" ") {
+								kept = append(kept, l)
+							}
+						}
+						tableLines = kept
+					case "-X":
+						ch := args[3]
+						var kept []string
+						for _, l := range tableLines {
+							if l != "-N "+ch {
+								kept = append(kept, l)
+							}
+						}
+						tableLines = kept
+					}
+					return "", nil
+				}
+				if name == "tc" && args[0] == "qdisc" {
+					switch args[1] {
+					case "show":
+						return roots[args[3]], nil
+					case "add":
+						roots[args[3]] = "qdisc htb 1: root refcnt 2"
+					case "del":
+						delete(roots, args[3])
+					}
+				}
+				return "", nil
+			}
+			c := sample()
+			if err := a.e.Apply(c, "nbif0"); err != nil {
+				t.Fatalf("Apply failed despite only optional matches missing: %v", err)
+			}
+			if a.e.Caps.NoLength != tc.wantNoLen || a.e.Caps.NoDSCP != tc.wantNoDSCP ||
+				a.e.Caps.NoMAC != tc.wantNoMAC || a.e.Caps.NoMultiport != tc.wantNoMulti ||
+				a.e.Caps.Bulk != tc.wantBulk {
+				t.Fatalf("Caps = %+v, want NoLen=%v NoDSCP=%v NoMAC=%v NoMulti=%v Bulk=%v",
+					a.e.Caps, tc.wantNoLen, tc.wantNoDSCP, tc.wantNoMAC, tc.wantNoMulti, tc.wantBulk)
+			}
+			finalTable := strings.Join(tableLines, "\n")
+			for _, want := range []string{
+				"-A FORWARD -o nbif0 -j ZTEPLUS_QOS_UP",
+				"-A FORWARD -i nbif0 -o br0 -j ZTEPLUS_QOS_DN",
+				"-A ZTEPLUS_QOS_UP -s 192.168.9.2",
+				"-A ZTEPLUS_QOS_UP -p icmp -j MARK",
+				"-A ZTEPLUS_QOS_UP -p tcp --tcp-flags FIN,SYN,RST,ACK SYN -j MARK",
+			} {
+				if !strings.Contains(finalTable, want) {
+					t.Fatalf("final mangle table missing %q:\n%s", want, finalTable)
+				}
+			}
+			for _, bad := range tc.missing {
+				if strings.Contains(finalTable, bad) {
+					t.Fatalf("final mangle table unexpectedly retained %q:\n%s", bad, finalTable)
+				}
+			}
+			// Subsequent BuildPlan with learned Caps must match the installed plan cleanly.
+			if !reflect.DeepEqual(BuildPlan(c, "nbif0", a.e.Caps), BuildPlan(c, "nbif0", a.e.Caps)) {
+				t.Fatal("BuildPlan not deterministic")
+			}
+			_ = applied
+		})
+	}
+}
+
+func TestSyncGateCleansHalfBuiltChainOnMissingMatch(t *testing.T) {
+	a, _ := setup(t)
+	var cmds []string
+	a.e.Run = func(name string, args ...string) (string, error) {
+		s := name + " " + strings.Join(args, " ")
+		cmds = append(cmds, s)
+		if name == "iptables" && strings.Contains(s, "-m mac") {
+			return "iptables: No chain/target/match by that name.", errors.New("/bin/iptables " + strings.Join(args, " ") + ": exit status 1 iptables: No chain/target/match by that name.")
+		}
+		return "", nil
+	}
+	c := sample()
+	c.Mode = "tcp_only"
+	c.Devices[0].TCP = 5
+	a.peers = func(string) []Device { return []Device{{c.Devices[0].IP, c.Devices[0].MAC, ""}} }
+	a.count = func(_ string, counts map[string]int) error { counts[c.Devices[0].IP] = 8; return nil }
+	err := a.update(&c, false)
+	if err == nil || !strings.Contains(a.tcpError, "缺少匹配模块") {
+		t.Fatalf("expected missing-match tcpError, got err=%v tcpError=%q", err, a.tcpError)
+	}
+	joined := strings.Join(cmds, "\n")
+	if !strings.Contains(joined, "iptables -t mangle -F ZTEPLUS_QOS_TCP") || !strings.Contains(joined, "iptables -t mangle -X ZTEPLUS_QOS_TCP") {
+		t.Fatalf("half-built ZTEPLUS_QOS_TCP chain was not cleaned up:\n%s", joined)
 	}
 }
