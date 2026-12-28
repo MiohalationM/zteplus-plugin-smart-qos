@@ -5,16 +5,17 @@ export GOMEMLIMIT="${GOMEMLIMIT:-20MiB}" GOMAXPROCS="${GOMAXPROCS:-1}"
 PORT="${RPKG_ADMIN_PORT:-9120}"
 LISTEN="127.0.0.1:${PORT}"
 
+# Require the limits API, not just the presence of an older smart-qos applet.
 # 1. Prefer RPKG v1.1 requires_pkg: zteplus-box runtime binary.
-if [ -n "${RPKG_DEP_BIN:-}" ] && [ -x "$RPKG_DEP_BIN" ] && "$RPKG_DEP_BIN" --has smart-qos >/dev/null 2>&1; then
+if [ -n "${RPKG_DEP_BIN:-}" ] && [ -x "$RPKG_DEP_BIN" ] && [ "$("$RPKG_DEP_BIN" smart-qos --limits-api 2>/dev/null)" = 1 ]; then
   exec "$RPKG_DEP_BIN" smart-qos --listen "$LISTEN" "$@"
 fi
 # 2. Prefer compact host binary with built-in pure-stdlib applets.
-if [ -n "${RPKG_BUILTIN_BOX:-}" ] && [ -x "$RPKG_BUILTIN_BOX" ] && "$RPKG_BUILTIN_BOX" --applet --has smart-qos >/dev/null 2>&1; then
+if [ -n "${RPKG_BUILTIN_BOX:-}" ] && [ -x "$RPKG_BUILTIN_BOX" ] && [ "$("$RPKG_BUILTIN_BOX" --applet smart-qos --limits-api 2>/dev/null)" = 1 ]; then
   exec "$RPKG_BUILTIN_BOX" --applet smart-qos --listen "$LISTEN" "$@"
 fi
 # 3. Prefer host-provided shared multi-call binary.
-if [ -n "${RPKG_SHARED_BOX:-}" ] && [ -x "$RPKG_SHARED_BOX" ] && "$RPKG_SHARED_BOX" --has smart-qos >/dev/null 2>&1; then
+if [ -n "${RPKG_SHARED_BOX:-}" ] && [ -x "$RPKG_SHARED_BOX" ] && [ "$("$RPKG_SHARED_BOX" smart-qos --limits-api 2>/dev/null)" = 1 ]; then
   exec "$RPKG_SHARED_BOX" smart-qos --listen "$LISTEN" "$@"
 fi
 # 4. Fallback to standalone bin/smart-qos.xz decompression.
@@ -22,8 +23,8 @@ dir=${RPKG_RUNTIME_DIR:?}/cache
 mkdir -p "$dir"
 dst=$dir/smart-qos
 src=${RPKG_PKG_DIR:?}/bin/smart-qos.xz
-if [ ! -f "$src" ] && [ ! -x "$dst" ]; then
-  echo "smart-qos: shared runtime unavailable and missing standalone $src" >&2
+if [ ! -f "$src.cksum" ] || { [ ! -f "$src" ] && [ ! -x "$dst" ]; }; then
+  echo "smart-qos: 请更新支持设备上限的共享运行时，或使用独立版插件" >&2
   exit 1
 fi
 tmp=$dst.$$

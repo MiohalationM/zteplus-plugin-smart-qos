@@ -65,8 +65,44 @@ func (e *Engine) owned(dev string) (bool, error) {
 	}
 	return false, err
 }
+
+// Only remove exact jumps to chains owned by this plugin. ZTE's legacy
+// iptables requires replaying rule specs instead of deleting by number.
+func (e *Engine) removeChain(out, chain string) error {
+	exists := false
+	for _, s := range strings.Split(out, "\n") {
+		if s == "-N "+chain {
+			exists = true
+		}
+		if (strings.HasPrefix(s, "-A FORWARD ") || strings.HasPrefix(s, "-A POSTROUTING ")) && strings.HasSuffix(s, " -j "+chain) {
+			a := strings.Fields(s)
+			a[0] = "-D"
+			if _, err := e.ipt(a...); err != nil {
+				return err
+			}
+		}
+	}
+	if exists {
+		for _, op := range []string{"-F", "-X"} {
+			if _, err := e.ipt(op, chain); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (e *Engine) Flush() error {
 	var errs []error
+	// A corrupt qdisc ownership record must not leave a TCP gate active.
+	out, err := e.ipt("-S")
+	if err == nil {
+		for _, suffix := range []string{"TCP", "UP", "DN", "LOCAL"} {
+			errs = append(errs, e.removeChain(out, prefix+suffix))
+		}
+	} else {
+		errs = append(errs, err)
+	}
 	data, err := os.ReadFile(e.Path)
 	var devs []string
 	if err == nil {
@@ -75,29 +111,6 @@ func (e *Engine) Flush() error {
 		}
 	} else if !os.IsNotExist(err) {
 		return err
-	}
-	out, err := e.ipt("-S")
-	errs = append(errs, err)
-	for _, suffix := range []string{"UP", "DN", "LOCAL"} {
-		chain := prefix + suffix
-		exists := false
-		for _, s := range strings.Split(out, "\n") {
-			if s == "-N "+chain {
-				exists = true
-			}
-			if (strings.HasPrefix(s, "-A FORWARD ") || strings.HasPrefix(s, "-A POSTROUTING ")) && strings.HasSuffix(s, " -j "+chain) {
-				a := strings.Fields(s)
-				a[0] = "-D"
-				_, err = e.ipt(a...)
-				errs = append(errs, err)
-			}
-		}
-		if exists {
-			for _, op := range []string{"-F", "-X"} {
-				_, err = e.ipt(op, chain)
-				errs = append(errs, err)
-			}
-		}
 	}
 	for _, d := range devs {
 		if !iface.MatchString(d) {

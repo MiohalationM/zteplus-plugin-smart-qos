@@ -9,6 +9,7 @@ node --check applet/web/app.js
 test -z "$(gofmt -l .)"
 go vet ./...
 CGO_ENABLED=1 go test -race -count=1 ./...
+test "$(go run ./cmd/smart-qos --limits-api)" = 1
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export RPKG_RUNTIME_DIR="$tmp/run" RPKG_DATA_DIR="$tmp/data" RPKG_PKG_DIR="$tmp/pkg"
@@ -20,6 +21,10 @@ xz -c "$tmp/stub" >"$src"
 cksum <"$tmp/stub" >"$src.cksum"
 sh bin/run.sh
 cmp "$dst" "$tmp/stub"
+# An older box can know the applet name but lack the per-device API.
+printf '%s\n' '#!/bin/sh' 'test "$1" = "--has"' > "$tmp/old-box"
+chmod 755 "$tmp/old-box"
+RPKG_DEP_BIN="$tmp/old-box" sh bin/run.sh
 mv "$src" "$src.saved"
 sh bin/run.sh
 mv "$src.saved" "$src"
@@ -37,6 +42,7 @@ make_box() {
 #!/bin/sh
 if [ "\${1:-}" = "--has" ] && [ "\${2:-}" = "smart-qos" ]; then exit 0; fi
 if [ "\${1:-}" = "--applet" ] && [ "\${2:-}" = "--has" ] && [ "\${3:-}" = "smart-qos" ]; then exit 0; fi
+case "\$*" in 'smart-qos --limits-api'|'--applet smart-qos --limits-api') echo 1; exit 0;; esac
 printf '%s:%s\n' "$tag" "\$*" >"$tmp/dispatch.out"
 SH
   chmod 755 "$path"
@@ -50,6 +56,8 @@ RPKG_ADMIN_PORT=19120 RPKG_BUILTIN_BOX="$tmp/builtin-box" RPKG_SHARED_BOX="$tmp/
 grep -q '^builtin:--applet smart-qos --listen 127.0.0.1:19120' "$tmp/dispatch.out"
 RPKG_ADMIN_PORT=19120 RPKG_SHARED_BOX="$tmp/shared-box" sh bin/run.sh
 grep -q '^shared:smart-qos --listen 127.0.0.1:19120' "$tmp/dispatch.out"
+RPKG_DEP_BIN="$tmp/old-box" RPKG_SHARED_BOX="$tmp/shared-box" sh scripts/stop.sh
+grep -q '^shared:smart-qos --flush' "$tmp/dispatch.out"
 test -z "$(ls -A "$tmp/data")"
 
 ver=$(python3 -c 'import json; print(json.load(open("manifest.json", encoding="utf-8"))["version"])')

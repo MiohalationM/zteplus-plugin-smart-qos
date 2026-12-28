@@ -58,12 +58,7 @@ import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     m = json.load(f)
 m["min_host_version"] = "2.1.0"
-m["requires_pkg"] = {
-    "id": "zteplus-box",
-    "min_version": "2.1.0",
-    "repo": "MiohalationM/zteplus-plugin-box",
-    "optional": False,
-}
+m["requires_pkg"]["optional"] = False
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     json.dump(m, f, indent=2, ensure_ascii=False)
     f.write("\n")

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,13 +44,16 @@ type app struct {
 	cfg                       Config
 	config, dir, wan, problem string
 	listenHost                string
-	summary                   *summaryReporter
+	host                      *hostBridge
 	active, failed            bool
 	retry                     time.Time
 	delay                     time.Duration
 	resolved                  Config
 	read                      func(string) string
 	peers                     func(string) []Device
+	count                     func(string, map[string]int) error
+	tcpCounts                 map[string]int
+	tcpError                  string
 	list                      func() []string
 	ffe                       func() string
 	testing                   chan struct{}
@@ -75,6 +79,8 @@ func (a *app) buildSummaryLocked() summaryPayload {
 	modeLabel := "仅上行"
 	if a.cfg.Mode == "both" {
 		modeLabel = "双向"
+	} else if a.cfg.Mode == "tcp_only" {
+		modeLabel = "仅连接数"
 	}
 	stateCode := "disabled"
 	stateLabel := "未启用"
@@ -82,6 +88,9 @@ func (a *app) buildSummaryLocked() summaryPayload {
 	case paused:
 		stateCode = "paused"
 		stateLabel = "已暂停"
+	case active && a.tcpError != "":
+		stateCode = "error"
+		stateLabel = "并发限制待核对"
 	case active:
 		stateCode = "active"
 		stateLabel = "运行中"
@@ -109,7 +118,9 @@ func (a *app) buildSummaryLocked() summaryPayload {
 		metrics["lan"] = a.cfg.LAN
 	}
 	var text string
-	if enabled || active {
+	if a.cfg.Mode == "tcp_only" {
+		text = fmt.Sprintf("智能流控 %s（仅连接数，规则 %d 条）", stateLabel, rules)
+	} else if enabled || active {
 		text = fmt.Sprintf("智能流控 %s（%s，上行 %d / 下行 %d Mbps，规则 %d 条）", stateLabel, modeLabel, a.cfg.Up, a.cfg.Down, rules)
 	} else {
 		text = fmt.Sprintf("智能流控 %s（%s，规则 %d 条）", stateLabel, modeLabel, rules)
@@ -167,6 +178,10 @@ func notify(msg string) {
 	}
 }
 func (a *app) update(next *Config, emergency bool) error {
+	return a.change(next, emergency, "")
+}
+
+func (a *app) change(next *Config, emergency bool, revision string) error {
 	a.Lock()
 	var msg string
 	var sum *summaryPayload
@@ -175,18 +190,20 @@ func (a *app) update(next *Config, emergency bool) error {
 		if msg != "" {
 			go notify(msg)
 		}
-		if sum != nil && a.summary != nil {
-			go a.summary.Report(*sum)
+		if sum != nil && a.host != nil {
+			go a.host.Report(*sum)
 		}
 	}()
-	return a.locked(func() error {
+	stored := false
+	err := a.locked(func() error {
 		defer func() {
-			if a.summary != nil {
+			if a.host != nil {
 				p := a.buildSummaryLocked()
 				sum = &p
 			}
 		}()
 		if emergency {
+			a.tcpCounts, a.tcpError = nil, ""
 			a.cfg.Enabled = false
 			a.active = false
 			a.failed = false
@@ -197,6 +214,9 @@ func (a *app) update(next *Config, emergency bool) error {
 			}
 			return err
 		}
+		if revision != "" && revision != a.cfg.revision(a.paused()) {
+			return errChanged
+		}
 		if next != nil {
 			if err := next.validate(); err != nil {
 				return err
@@ -204,6 +224,7 @@ func (a *app) update(next *Config, emergency bool) error {
 			if err := atomicJSON(a.config, next); err != nil {
 				return err
 			}
+			stored = true
 			a.cfg = *next
 			a.delay = 0
 			if err := os.Remove(a.dir + "/paused"); err != nil && !os.IsNotExist(err) {
@@ -214,6 +235,7 @@ func (a *app) update(next *Config, emergency bool) error {
 			return nil
 		}
 		if !a.cfg.Enabled {
+			a.tcpCounts, a.tcpError = nil, ""
 			if next == nil && !a.failed {
 				return nil
 			}
@@ -232,17 +254,27 @@ func (a *app) update(next *Config, emergency bool) error {
 		}
 		wan := a.detect()
 		c := resolve(a.cfg, a.peers(a.cfg.LAN))
-		if next == nil && a.active && wan == a.wan && sameIPs(c, a.resolved) {
+		// Updating a TCP ceiling must not tear down unaffected HTB queues.
+		unchanged := next == nil && sameIPs(c, a.resolved)
+		if next != nil && a.active && wan == a.wan {
+			unchanged = reflect.DeepEqual(BuildPlan(c, wan, a.e.Caps), BuildPlan(a.resolved, wan, a.e.Caps))
+		}
+		if a.active && wan == a.wan && unchanged {
+			a.resolved = c
+			if c.Mode == "tcp_only" {
+				return a.syncTCP(c, wan)
+			}
 			ok, _ := a.e.owned(wan)
 			if ok && c.Mode == "both" {
 				ok, _ = a.e.owned(c.LAN)
 			}
 			if ok {
-				return nil
+				return a.syncTCP(c, wan)
 			}
 		}
 		a.wan = wan
 		a.resolved = c
+		a.tcpCounts, a.tcpError = nil, ""
 		err := a.e.Apply(c, wan)
 		a.active = err == nil
 		msg = a.transition(err != nil)
@@ -254,9 +286,14 @@ func (a *app) update(next *Config, emergency bool) error {
 			a.delay = 0
 			a.retry = time.Time{}
 			a.problem = ""
+			return a.syncTCP(c, wan)
 		}
 		return err
 	})
+	if stored && err != nil {
+		return errors.Join(errStored, err)
+	}
+	return err
 }
 func sameIPs(c, d Config) bool {
 	if len(c.Devices) != len(d.Devices) {
@@ -279,7 +316,7 @@ func (a *app) state() any {
 		cfg.Enabled = false
 	}
 	active := a.active && !paused
-	if active {
+	if active && cfg.Mode != "tcp_only" {
 		for _, dev := range []string{a.wan, a.cfg.LAN} {
 			if s, e := a.e.Run("tc", "-s", "class", "show", "dev", dev); e == nil {
 				qs = append(qs, stats(dev, s)...)
@@ -289,7 +326,7 @@ func (a *app) state() any {
 			}
 		}
 	}
-	return map[string]any{"config": cfg, "active": active, "paused": paused, "error": a.problem, "wan": a.detect(), "lan": a.cfg.LAN, "interfaces": a.list(), "ffe": a.ffe(), "queues": qs, "caps": a.e.Caps}
+	return map[string]any{"config": cfg, "limits": a.limitsLocked(), "active": active, "paused": paused, "error": a.problem, "wan": a.detect(), "lan": a.cfg.LAN, "interfaces": a.list(), "ffe": a.ffe(), "queues": qs, "caps": a.e.Caps}
 }
 func (a *app) handler() http.Handler {
 	sub, _ := fs.Sub(web, "web")
@@ -321,15 +358,19 @@ func (a *app) handler() http.Handler {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/state":
 			out = a.state()
+		case "GET /api/limits":
+			out = a.limits()
 		case "GET /api/devices":
 			a.Lock()
 			lan := a.cfg.LAN
 			a.Unlock()
-			out = a.peers(lan)
+			peers := a.peers(lan)
+			a.host.nameDevices(r.Context(), peers)
+			out = peers
 		case "POST /api/config":
 			var c Config
 			if err = decode(&c); err == nil {
-				err = a.update(&c, false)
+				err = a.change(&c, false, r.Header.Get("If-Match"))
 			}
 		case "POST /api/flush":
 			err = a.update(nil, true)
@@ -349,6 +390,18 @@ func (a *app) handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		if errors.Is(err, errChanged) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		if errors.Is(err, errStored) {
+			// The file is already durable. Return its new revision and actual
+			// per-device state so a caller can distinguish this from rejection.
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			json.NewEncoder(w).Encode(a.limits())
+			return
+		}
 		if err != nil {
 			http.Error(w, err.Error(), 400)
 			return
@@ -364,11 +417,16 @@ func Main() {
 	listen := flags.String("listen", defaultListenAddr(), "HTTP listen address")
 	flushMode := flags.Bool("flush", false, "flush QoS rules and exit")
 	statusMode := flags.Bool("status", false, "print current status and exit")
+	limitsAPI := flags.Bool("limits-api", false, "print the supported device limits API version and exit")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
 		os.Exit(2)
+	}
+	if *limitsAPI {
+		fmt.Println(1)
+		return
 	}
 	dir, data := os.Getenv("RPKG_RUNTIME_DIR"), os.Getenv("RPKG_DATA_DIR")
 	if dir == "" || data == "" {
@@ -382,10 +440,11 @@ func Main() {
 		dir:        dir,
 		config:     data + "/config.json",
 		listenHost: listenAddr,
-		summary:    newSummaryReporterFromEnv(),
+		host:       newHostBridge(),
 		e:          Engine{Run: runner, Attach: attach, Path: dir + "/applied.json"},
 		read:       read,
 		peers:      devices,
+		count:      countTCP,
 		list:       interfaces,
 		ffe:        ffe,
 		testing:    make(chan struct{}, 1),
@@ -410,6 +469,10 @@ func Main() {
 	a.cfg = c
 	if *statusMode {
 		w := a.detect()
+		if c.Mode == "tcp_only" {
+			fmt.Printf("智能流控 启用=%t 仅限连接数 WAN=%s LAN=%s\n", c.Enabled && !a.paused(), w, c.LAN)
+			return
+		}
 		ok := false
 		if c.Enabled && !a.paused() && wanOK(w) {
 			ok, _ = a.e.owned(w)
@@ -422,10 +485,12 @@ func Main() {
 	server := http.Server{Addr: listenAddr, Handler: a.handler(), ReadTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	go func() { <-ctx.Done(); server.Close() }()
 	go func() {
-		tick := time.NewTicker(15 * time.Second)
+		tick := time.NewTicker(5 * time.Second)
 		defer tick.Stop()
-		for {
-			_ = a.update(nil, false)
+		for step := 0; ; step++ {
+			if step%3 == 0 || a.hasTCP() {
+				_ = a.update(nil, false)
+			}
 			select {
 			case <-ctx.Done():
 				return

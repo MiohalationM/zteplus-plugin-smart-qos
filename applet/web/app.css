@@ -21,5 +21,28 @@ button:disabled{opacity:.55;cursor:wait}
 #save,#test{color:white;background:var(--accent)}
 aside,.queue,.device{background:color-mix(in srgb,var(--accent) 7%,transparent);padding:14px;border-radius:12px;margin-top:16px}
 .device{grid-template-columns:repeat(4,minmax(0,1fr));align-items:end}
+.device .line{grid-column:1/-1}
+.device .line button{padding:5px 10px;font-size:13px}
+.device label{min-width:0}
+.device-actions{display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.device-actions button{padding-inline:10px}
+.device .rule-state{font-variant-numeric:tabular-nums;font-size:13px}
+.device .rule-state[data-warn="true"]{color:var(--red,light-dark(#b02c36,#ff9292))}
+.device small{grid-column:1/-1}
+input:disabled,select:disabled{opacity:.55}
+footer{gap:8px}
+#message{flex:1 1 190px}
+#error:empty{display:none}
+html[data-device] :is(header,main>section,fieldset>section:not(#clients),#clients>h2,#clients>p:first-of-type,#clients>.line){display:none}
+html[data-device] :is(main,#clients,.device){margin:0;border:0;padding:0;background:none}
+html[data-device] .device{grid-template-columns:repeat(2,minmax(0,1fr))}
+html[data-device] .device label:last-of-type{grid-column:1/-1}
+html[data-device] footer{justify-content:flex-end}
+html[data-device] button{min-height:38px}
+html[data-device] #clients>p{font-size:12px;margin:8px 0 14px}
+html[data-device] input{font-size:16px}
+html[data-device] .device .line button{min-height:32px}
+html[data-device] #message{flex:1 1 110px}
+html[data-device] #save{background:var(--primary-text,var(--accent));color:var(--on-primary,white)}
 .queue{margin:0;font-variant-numeric:tabular-nums}.queue strong{font-size:21px;display:block}
 @media(max-width:660px){.choices,#queues{grid-template-columns:1fr}.fields,.device{grid-template-columns:repeat(2,minmax(0,1fr))}.choices button{display:flex;flex-wrap:wrap;justify-content:space-between}}

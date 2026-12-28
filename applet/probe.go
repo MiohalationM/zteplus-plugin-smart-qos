@@ -56,7 +56,7 @@ func devices(lan string) []Device {
 		} else {
 			for _, l := range strings.Split(s, "\n") {
 				f := strings.Fields(l)
-				if len(f) >= 4 && validMAC(f[1]) && private(f[2]) {
+				if len(f) >= 4 && f[3] != "*" && validMAC(f[1]) && private(f[2]) {
 					names[strings.ToLower(f[1])] = f[3]
 				}
 			}
@@ -65,7 +65,12 @@ func devices(lan string) []Device {
 	ds := []Device{}
 	for _, l := range strings.Split(read("/proc/net/arp"), "\n") {
 		f := strings.Fields(l)
-		if len(f) == 6 && f[5] == lan && f[2] == "0x2" && private(f[0]) && validMAC(f[3]) {
+		if len(f) != 6 || f[5] != lan {
+			continue
+		}
+		// Complete neighbours include permanent/static entries (0x6).
+		flags, err := strconv.ParseUint(f[2], 0, 32)
+		if err == nil && flags&2 != 0 && private(f[0]) && validMAC(f[3]) {
 			m := strings.ToLower(f[3])
 			ds = append(ds, Device{f[0], m, names[m]})
 		}
@@ -74,13 +79,37 @@ func devices(lan string) []Device {
 }
 func resolve(c Config, ds []Device) Config {
 	c.Devices = append([]DeviceRule{}, c.Devices...)
-	for i, d := range c.Devices {
-		for _, a := range ds {
-			if strings.EqualFold(d.MAC, a.MAC) {
-				c.Devices[i].IP = a.IP
-				break
-			}
+	// The saved IP of a MAC rule is only a hint for the editor. Reusing it
+	// offline could throttle whoever acquired that lease next.
+	ips, owners := map[string]string{}, map[string]string{}
+	for _, d := range ds {
+		mac := strings.ToLower(d.MAC)
+		if prev, ok := ips[mac]; ok && prev != d.IP {
+			ips[mac] = ""
+		} else {
+			ips[mac] = d.IP
 		}
+		if prev, ok := owners[d.IP]; ok && prev != mac {
+			owners[d.IP] = ""
+		} else {
+			owners[d.IP] = mac
+		}
+	}
+	for _, d := range c.Devices {
+		if d.Enabled && d.MAC == "" {
+			owners[d.IP] = "" // an explicit IP-only rule already owns this address
+		}
+	}
+	for i, d := range c.Devices {
+		if d.MAC == "" {
+			continue
+		}
+		mac := strings.ToLower(d.MAC)
+		ip := ips[mac]
+		if owners[ip] != mac {
+			ip = ""
+		}
+		c.Devices[i].IP = ip
 	}
 	return c
 }

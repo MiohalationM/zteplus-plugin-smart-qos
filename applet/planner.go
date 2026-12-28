@@ -24,7 +24,7 @@ const prefix = "ZTEPLUS_QOS_"
 func mark(n int) string { return fmt.Sprintf("0x%02x000000/0xff000000", n) }
 func BuildPlan(c Config, wan string, cap Caps) Plan {
 	var p Plan
-	if !c.Enabled {
+	if !c.Enabled || c.Mode == "tcp_only" {
 		return p
 	}
 	for _, down := range []bool{false, true} {
@@ -69,7 +69,7 @@ func BuildPlan(c Config, wan string, cap Caps) Plan {
 			}
 		}
 		for i, d := range c.Devices {
-			if !d.Enabled {
+			if !d.Enabled || d.IP == "" || (d.TCP > 0 && d.Up == 0 && d.Down == 0 && d.Priority == "normal") {
 				continue
 			}
 			limit := d.Up
@@ -83,7 +83,11 @@ func BuildPlan(c Config, wan string, cap Caps) Plan {
 				ceil := min(total, limit*1000)
 				leaf(100+i, m, min(total/100, ceil), ceil, prio)
 			}
-			match(ip+" "+d.IP, m)
+			expr := ip + " " + d.IP
+			if !down && d.MAC != "" {
+				expr += " -i " + c.LAN + " -m mac --mac-source " + d.MAC
+			}
+			match(expr, m)
 		}
 		leaf(10, 16, total*35/100, total, 0)
 		leaf(20, 32, total/2, total, 1)
